@@ -8,8 +8,10 @@
 #    (@deepseek-ai/dsh-app-boot 等), 分阶段 COPY 会破坏 ESM 解析。直接在最终
 #    node:24 镜像里安装, 全局包+bin+symlink 原位保留最稳。
 #    dsh >=0.2.2-alpha 要求 node >=24.9.0 (engines 字段), 故基础镜像从 22 升到 24。
+#    dsh >=0.3.0-rc.2 要求 node ^24.22.3 || >=26.13.1, 故钉到 node:24.22.3
+#    (node:24 浮动标签当时仍指 24.20.0, 不满足 engines)。
 
-FROM node:24
+FROM node:24.22.3
 # DSH_VERSION 必须由构建者显式提供 —— 不设默认值。
 #   理由: 默认值会静默过期(Dockerfile/compose/.env 三处漂移), 构建出与预期不符的镜像。
 #   未提供时 entrypoint 与 compose 都会 fail-closed 报错(见 docker-compose.yml args 与 entrypoint.sh)。
@@ -37,7 +39,7 @@ RUN apt-get update \
       ripgrep jq procps less vim-tiny \
  && rm -rf /var/lib/apt/lists/*
 
-# 唯一上游依赖: npm 包 (node:22 镜像锁定 node22, 永不踩 createZstdDecompress 坑)
+# 唯一上游依赖: npm 包 (node:24.22.3 镜像锁定 node24, 永不踩 createZstdDecompress 坑)
 # --prefer-offline + 长超时: npm 求解 rc 版全家桶的 peer 图较慢, 但不应无限回溯
 # 构建期 fail-fast: DSH_VERSION 未提供时立刻报错, 不产出"看似成功"的坏镜像
 # 注意: 必须以 RUN sh -c 显式调用 —— 以 `[` 开头的 RUN 会被 Docker 当作 exec form(JSON 数组)
@@ -52,13 +54,13 @@ RUN sh -c '[ -n "$DSH_VERSION" ] || { \
 # headless 自动化测试: entrypoint 首次启动用 pnpm 安装测试 profile 插件。
 #   pnpm 在镜像构建期 `npm i -g pnpm` 装好(避免运行时 corepack 首次下载挂起)。
 #   插件以 vendor tgz 形式烘焙进镜像 /plugs/, 离线安装(不依赖运行时网络):
-#   - @anweat/dsh-browser@0.2.3 (官方发布; peer 范围含 >=0.2.2-rc.1 <0.2.3-0, 适配 dsh 0.2.2-rc.x)
-#   - dsh-web-search-pro@0.2.4 (官方发布; CLI 适配层 + 平台后端链; peer 范围含 >=0.2.2-rc.1 <0.2.3-0)
-#   - dsh-repeat-tool-breaker@0.11.8 (本地构建; web_fetch_file 独立组件, curl 默认后端; peer >=0.2.0-rc.1 <0.2.3-0)
-#   - dsh-command-context-trim@0.7.5 (官方发布; 分词器校准 + 按路由 maxTokens 预留输出预算)
-#   - dsh-llm-session-header@0.4.2 (官方发布; 按会话注入稳定路由头: x-opencode-session / X-SMG-Routing-Key)
-#   - dsh-mobile@0.8.8 (官方发布; 手机访问 webServer, 仅 web 模式自建 profile 使用——headless 不装,
-#     无 webServer 服务会启动崩溃。react ^19.3.0 peer, ~28MB)
+#   - @anweat/dsh-browser@0.3.1 (官方发布; peer 范围 >=0.3.0-rc.1 <0.3.1-0, 适配 dsh 0.3.0-rc.x)
+#   - dsh-web-search-pro@0.3.2 (官方发布; CLI 适配层 + 平台后端链; peer 含 >=0.3.0-rc.1 <0.3.1-0)
+#   - dsh-repeat-tool-breaker@0.11.9 (官方发布; web_fetch_file 独立组件, curl 默认后端; peer >=0.2.0-rc.1 <0.3.1-0)
+#   - dsh-command-context-trim@0.7.6 (官方发布; 分词器校准 + 按路由 maxTokens 预留输出预算)
+#   - dsh-llm-session-header@0.4.3 (官方发布; 按会话注入稳定路由头: x-opencode-session / X-SMG-Routing-Key)
+#   - dsh-mobile@0.9.17 (官方发布; 手机访问 webServer, 仅 web 模式自建 profile 使用——headless 不装,
+#     无 webServer 服务会启动崩溃。react ^19.3.0 peer)
 RUN npm i -g pnpm
 
 # 工程内置代码层: TLS relay + entrypoint
