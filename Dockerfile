@@ -57,9 +57,9 @@ RUN sh -c '[ -n "$DSH_VERSION" ] || { \
 #   - @anweat/dsh-browser@0.3.2 (官方发布; peer 范围 >=0.3.0-rc.1 <0.3.1-0, 适配 dsh 0.3.0-rc.x)
 #   - dsh-web-search-pro@0.3.2 (官方发布; CLI 适配层 + 平台后端链; peer 含 >=0.3.0-rc.1 <0.3.1-0)
 #   - dsh-repeat-tool-breaker@0.13.0 (官方发布; web_fetch_file 独立组件, curl 默认后端; peer >=0.3.0-rc.1)
-#   - dsh-command-context-trim@0.8.1 (官方发布; 分词器校准 + 按路由 maxTokens 预留输出预算)
+#   - dsh-command-context-trim@0.8.2 (官方发布; 分词器校准 + 按路由 maxTokens 预留输出预算)
 #   - dsh-llm-session-header@0.5.0 (官方发布; 按会话注入稳定路由头: x-opencode-session / X-SMG-Routing-Key)
-#   - dsh-mobile@0.9.18 (官方发布; 手机访问 webServer, 仅 web 模式自建 profile 使用——headless 不装,
+#   - dsh-mobile@0.9.20 (官方发布; 手机访问 webServer, 仅 web 模式自建 profile 使用——headless 不装,
 #     无 webServer 服务会启动崩溃。react ^19.3.0 peer)
 RUN npm i -g pnpm
 
