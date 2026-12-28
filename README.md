@@ -35,6 +35,8 @@ docker compose up -d
 - **如果是没有本地浏览器的 headless 服务器、要给局域网其他机器提供 Web 服务**：首次启动前先在 `.env` 设
   `DSH_RELAY_BIND=0.0.0.0` 和 `DSH_LAN_IP=<服务器局域网 IP>`，然后从局域网机器的浏览器打开日志里的
   `https://<DSH_LAN_IP>:8443/?token=...`（见[首次设置 Web 第 0 步](#-首次设置-web登录--配模型--建工作区)）。
+- **不用 compose，而是在 DSM Container Manager / Portainer 等 GUI 平台直接拉取镜像运行**：见
+  [在 DSM Container Manager 等 GUI 平台部署](#-在-dsm-container-manager-等-gui-平台部署直接运行镜像)。
 - 启动后按下一节做首次 Web 设置。
 
 ## 🖥️ 首次设置 Web（登录 → 配模型 → 建工作区）
@@ -202,6 +204,92 @@ sudo ufw allow proto tcp from 192.168.1.0/24 to any port 8443
 
 > 不想开放全网又需要远程访问时，优先用上面的 SSH 端口转发，而不是绑全网。
 
+## 🐳 在 DSM Container Manager 等 GUI 平台部署（直接运行镜像）
+
+有源码时用仓库的 `docker-compose.yml` 最省事；如果只是在 DSM Container Manager、Portainer、Unraid
+这类 GUI 里**直接拉取并运行已发布的镜像**，按下面填（不同平台字段名略有差异）。
+
+### 1. 镜像
+
+- `ghcr.io/snailium/dsh-container/dsh:latest`（建议固定到版本 tag，如 `0.4.0-rc.1`，
+  或 revision tag `0.4.0-rc.1-<12位短SHA>`）。
+- 若平台的 Registry 列表没有 `ghcr.io`，先添加 `ghcr.io`（公开镜像，无需登录），
+  再拉取 `snailium/dsh-container/dsh:<tag>`；有些平台可直接在镜像名里填完整的 `ghcr.io/...`。
+
+### 2. 关键设置
+
+| 设置项 | 值 | 说明 |
+|---|---|---|
+| 网络（Network） | **host**（推荐；DSM 中为"使用与 Docker Host 相同的网络"） | 或 bridge + 发布 `8443/tcp`（见第 3 节） |
+| 端口（仅 bridge 模式） | 宿主 `8443` → 容器 `8443/tcp` | host 网络不需要端口映射；**不要**发布 3080 |
+| 卷 1 | `<NAS路径>/dsh-home` → `/dsh-home`（读写） | 数据根：配置/证书/会话/凭据 |
+| 卷 2 | `<NAS路径>/dsh-workspace` → `/workspace`（读写） | 工作区根目录（可先留空） |
+| 环境变量（必填） | `DSH_RELAY_BIND=0.0.0.0`、`DSH_LAN_IP=<NAS 的局域网 IP>` | 否则默认只监听 loopback，仅 NAS 本机可访问 |
+| 环境变量（可选） | `DSH_HTTPS_PORT`（默认 `8443`）、`DSH_PUBLIC_URL`、`DEEPSEEK_API_KEY` 等 | 通常不用；模型 key 建议登录后在 Web UI 里填 |
+| 重启策略 | 始终重启 / `unless-stopped` | 容器退出后自动拉起 |
+| 入口点 / 命令 | **留默认/留空** | 不要覆盖 entrypoint：它还负责证书、chown、启动 relay 和看护 |
+| 运行用户 | **默认 root** | entrypoint 先以 root 管理证书/属主，再降权到 uid 1000 跑工作进程；不要指定 run-as uid 1000 |
+| 特权 / 能力 | 不需要 `privileged`，不需要额外 capabilities | |
+
+- **不要设 `DSH_VERSION`**：现成镜像的 `DSH_VERSION` ENV 已烘焙在镜像里
+  （compose 文件里的 `DSH_VERSION` 是本地构建时用的 build-arg）。
+- **目录权限**：容器工作进程是 uid 1000（`node`）。entrypoint 只接管**属主为 root** 的目录；
+  如果 NAS 上的目录属于其它 DSM 用户（例如 uid 1026 的 admin），先通过 SSH 改成 node 可写：
+  ```bash
+  sudo chown -R 1000:1000 /volume1/docker/dsh-home /volume1/docker/dsh-workspace
+  ```
+  并确认共享文件夹 ACL 允许该 uid 读写（或者让目录保持 root 属主，由 entrypoint 启动时接管）。
+- 两个 NAS 目录需先在 File Station/控制面板里创建好，再在容器的"卷/文件夹"里分别挂到
+  `/dsh-home` 和 `/workspace`。工作区可先留空，后续在 Web UI「添加工作区」里选 `/workspace` 或其子目录。
+
+### 3. bridge 模式（平台不能选 host 网络时）
+
+- 端口映射：宿主 `8443/tcp` → 容器 `8443/tcp`。
+- **仍然要设** `DSH_RELAY_BIND=0.0.0.0` 和 `DSH_LAN_IP=<NAS 的局域网 IP>`。
+- 不需要发布 3080（dsh web 只监听容器内的 `127.0.0.1:3080`，由 relay 转发）。
+
+### 4. 防火墙与首次登录
+
+- DSM → 控制面板 → 安全性 → 防火墙：放行 TCP `8443`，来源限制为可信局域网/管理网段。
+- 启动后在 Container Manager 里查看容器**日志**，找到：
+  ```
+  dsh web: https://<NAS_IP>:8443/?token=<...>
+  ```
+  entrypoint 已把 `--public-url` 设为 `https://<DSH_LAN_IP>:8443/`，所以这条链接可以直接用。
+- 在局域网机器浏览器打开该完整链接 → 接受自签证书 → dsh 设置登录 Cookie；
+  之后去掉 token 打开 `https://<NAS_IP>:8443/` 即可。
+- 模型、工作区、会话的设置与[首次设置 Web](#-首次设置-web登录--配模型--建工作区)第 3~7 步相同。
+- 安全注意同[开放局域网访问](#-开放局域网访问可选)：单用户 token 不是多用户鉴权；
+  按项目要求/建议外挂认证/安全插件（如 `dsh-mobile`），不要直接暴露公网。
+
+### 5. 用 DSM「项目/Compose」部署（可选）
+
+若用 Container Manager 的 Project（docker-compose）创建，且不想在 NAS 上放源码，可用下面最小
+`docker-compose.yml`（只拉现成镜像，**没有 `build:`**）：
+
+```yaml
+services:
+  dsh:
+    image: ghcr.io/snailium/dsh-container/dsh:latest
+    container_name: dsh
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      DSH_RELAY_BIND: 0.0.0.0
+      DSH_LAN_IP: 192.168.1.10        # 改成 NAS 的局域网 IP
+      DSH_HTTPS_PORT: "8443"
+      # DSH_PUBLIC_URL: https://dsh.example.lan:8443/   # 域名/反代时可选
+      # DEEPSEEK_API_KEY: ""         # 建议在 Web UI 设置→模型 填写
+    volumes:
+      - /volume1/docker/dsh-home:/dsh-home
+      - /volume1/docker/dsh-workspace:/workspace
+```
+
+- 仓库自带的 `docker-compose.yml` 含 `build:` 和 `DSH_VERSION` 构建参数，适合有源码/本地构建的场景；
+  DSM Project 直接用它可能因缺构建上下文或参数而失败，用上面的纯镜像版本即可。
+- 固定版本：把 `image:` 改成具体版本 tag 或 revision tag。
+- 若用 bridge 网络：去掉 `network_mode: host`，加 `ports: ["8443:8443"]`。
+
 ## 🧱 镜像构建与上游绑定
 
 - **上游源 = 唯一 npm 包** `@deepseek-ai/dsh`（自包含，无需 GitHub 源码/asset）。
@@ -246,6 +334,11 @@ sudo ufw allow proto tcp from 192.168.1.0/24 to any port 8443
 | `DSH_TRIM_AUTO_TUNE` | `true` | context-trim 的 compaction 自动调优（仅 headless/tui 生效；见下文） |
 | `DSH_TRIM_PRUNER` | `auto` | 工具结果 pruner 阈值：`auto` / `0` / 正整数 |
 | `DSH_RUN_UID` / `DSH_RUN_GID` | `1000` / `1000` | 仅当你在 Dockerfile 改了 node 用户 uid 时才需要设置 |
+
+> 注：`DSH_VERSION` / `DSH_DATA_DIR` / `DSH_WORKSPACE_DIR` 是给 `docker-compose.yml` / `.env` 用的构建参数和挂载路径。
+> **直接运行现成镜像时**（如 DSM Container Manager / `docker run`）不需要在容器环境变量里设这三项：
+> `DSH_VERSION` 已烘焙在镜像里，数据/工作区用卷挂载指定（见
+> [在 DSM Container Manager 等 GUI 平台部署](#-在-dsm-container-manager-等-gui-平台部署直接运行镜像)）。
 
 改 HTTPS 端口：
 
