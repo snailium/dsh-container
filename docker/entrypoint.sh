@@ -185,6 +185,8 @@ else
     echo "   或改回安全默认 DSH_RELAY_BIND=127.0.0.1(仅本机访问)。" >&2
     exit 1
   fi
+  # 直接 docker run / NAS GUI 不会像 compose 那样预填受信权威; 这里给与非 loopback 绑定一致的默认值
+  DSH_TRUSTED_AUTHORITY="${DSH_TRUSTED_AUTHORITY:-${DSH_LAN_IP}:${DSH_WEB_PORT}}"
   if is_loopback "$DSH_TRUSTED_AUTHORITY"; then
     echo "[entrypoint] ❌ DSH_TRUSTED_AUTHORITY($DSH_TRUSTED_AUTHORITY) 是 loopback, 但 relay 绑全网。拒绝启动。" >&2
     exit 1
