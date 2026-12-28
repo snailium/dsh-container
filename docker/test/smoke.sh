@@ -32,7 +32,7 @@ for i in $(seq 1 30); do
   # ⚠️ 管道末尾必须 || true: set -euo pipefail 下, 首轮容器日志尚无 dsh web 行时 grep 无匹配
   #    返回非零 → 整个命令替换失败 → 脚本立即静默 exit 1(跳过后续轮询)。加 || true 让空结果
   #    只产生空 TOKEN, 进入下一轮等待(见 CI EINVALID/bug 修复)。
-  TOKEN=$(docker logs "$NAME" 2>&1 | grep -oE 'http://[^[:space:]]*\\?token=[A-Za-z0-9_-]+' | tail -1 | sed -E 's/.*token=//' || true)
+  TOKEN=$(docker logs "$NAME" 2>&1 | grep -oE 'https?://[^[:space:]]*\\?token=[A-Za-z0-9_-]+' | tail -1 | sed -E 's/.*token=//' || true)
   [ -n "$TOKEN" ] && break
   sleep 2
 done
@@ -44,6 +44,16 @@ if [ -z "$TOKEN" ]; then
 fi
 echo "### 2. access token 已从容器日志提取 ###"
 echo "  token=${TOKEN:0:8}... (${#TOKEN} chars)"
+# entrypoint 用 --public-url 把日志链接改成外部访问地址; 默认 loopback 模式应为 https://localhost:8443/
+LOGIN_URL=$(docker logs "$NAME" 2>&1 | grep -oE 'dsh web: [^[:space:]]*token=[A-Za-z0-9_-]+' | tail -1)
+case "$LOGIN_URL" in
+  "dsh web: https://localhost:8443/?token="*)
+    echo "  ✓ 登录链接使用 public-url (https://localhost:8443/)" ;;
+  *)
+    echo "❌ FAIL: 日志登录链接应为 https://localhost:8443/?token=..., 实际: ${LOGIN_URL:-<empty>}" >&2
+    docker rm -f "$NAME" >/dev/null 2>&1
+    exit 1 ;;
+esac
 
 echo "### 3. web(3080) 认证行为 ###"
 # 无 token → 401 (dsh >= 0.1.2 的 access-token 保护生效)
@@ -162,7 +172,7 @@ else
     NEWPID=$(docker exec "$NAME" sh -c 'pgrep -u node -f "dsh web" | head -1' 2>/dev/null)
     # dsh 每次启动会签发新 access token: worker 重启后旧 TOKEN 失效(412/401)。
     # 因此重新从日志提取最新 token(tail -1 = 最近一次 dsh web 启动打印的链接)再用它探测。
-    NEWTOK=$(docker logs "$NAME" 2>&1 | grep -oE 'http://[^[:space:]]*\\?token=[A-Za-z0-9_-]+' | tail -1 | sed -E 's/.*token=//' || true)
+    NEWTOK=$(docker logs "$NAME" 2>&1 | grep -oE 'https?://[^[:space:]]*\\?token=[A-Za-z0-9_-]+' | tail -1 | sed -E 's/.*token=//' || true)
     if [ -n "$NEWPID" ] && [ "$NEWPID" != "$DSH_WEB_PID" ] && [ -n "$NEWTOK" ]; then
       # 新 token 应能拿到(worker 重启后重新签发)。curl 若返回非 401(200/303), 说明 worker
       # 真正起来且 token 有效 → 判定自愈成功。401 说明仍在初始化或 token 尚未签发。

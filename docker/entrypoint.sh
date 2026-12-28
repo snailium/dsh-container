@@ -177,10 +177,10 @@ if is_loopback "$RELAY_BIND"; then
   DSH_TRUSTED_AUTHORITY="${DSH_TRUSTED_AUTHORITY:-127.0.0.1:${DSH_WEB_PORT}}"
   log "relay 绑 loopback($RELAY_BIND): 仅本机可达, 权威=$DSH_TRUSTED_AUTHORITY"
 else
-  # 开放全网: 必须有真实 IP 权威, 否则特权方法对全网放行(fail-open)
+  # 开放全网: 必须有真实 IP 权威(拒绝绑定全网却用 loopback 权威的组合)
   if [ -z "$DSH_LAN_IP" ] || is_loopback "$DSH_LAN_IP"; then
     echo "[entrypoint] ❌ DSH_RELAY_BIND=$RELAY_BIND(全网) 但 DSH_LAN_IP='${DSH_LAN_IP}' 未设置或为 loopback。" >&2
-    echo "   此配置会让 dsh 的 loopback-only 特权方法对全网放行(fail-open), 拒绝启动。" >&2
+    echo "   绑全网必须提供真实的 DSH_LAN_IP 作为证书 SAN 与受信权威，拒绝启动。" >&2
     echo "   请在 .env 设置 DSH_LAN_IP=部署机实际局域网 IP;" >&2
     echo "   或改回安全默认 DSH_RELAY_BIND=127.0.0.1(仅本机访问)。" >&2
     exit 1
@@ -189,9 +189,21 @@ else
     echo "[entrypoint] ❌ DSH_TRUSTED_AUTHORITY($DSH_TRUSTED_AUTHORITY) 是 loopback, 但 relay 绑全网。拒绝启动。" >&2
     exit 1
   fi
-  echo "[entrypoint] ⚠ relay 绑全网($RELAY_BIND) —— dsh 自身零认证, 任何能连到 ${DSH_HTTPS_PORT} 的主机都可驱动 agent。" >&2
-  echo "   请务必外挂认证/安全插件(如 dsh-mobile), 并用防火墙限制来源(见 README 安全节)。" >&2
+  echo "[entrypoint] ⚠ relay 绑全网($RELAY_BIND) —— 能连到 ${DSH_HTTPS_PORT} 的主机都可访问 dsh web 登录入口" >&2
+  echo "   (dsh web 为单用户 token 认证。请务必外挂认证/安全插件(如 dsh-mobile), 并用防火墙限制来源, 见 README 安全节)。" >&2
 fi
+
+# 对外公布给浏览器的登录 URL(会携带 ?token=...)。dsh web 日志打印的入口链接使用它:
+#   - relay 绑 loopback(本机或 SSH 转发访问) → https://localhost:<HTTPS_PORT>/
+#   - relay 绑全网(局域网直连)              → https://<DSH_LAN_IP>:<HTTPS_PORT>/
+#   - 可用 DSH_PUBLIC_URL 覆盖(如反向代理/域名/其它协议)，需与证书和受信主机匹配。
+if is_loopback "$RELAY_BIND"; then
+  _public_host="localhost"
+else
+  _public_host="$DSH_LAN_IP"
+fi
+DSH_PUBLIC_URL="${DSH_PUBLIC_URL:-https://${_public_host}:${DSH_HTTPS_PORT}/}"
+log "对外登录 URL 前缀: ${DSH_PUBLIC_URL}"
 
 # 默认 agent provider envs (llama.cpp/vLLM 端点不校验 key 值, 但 dsh 依此做凭据存在性检查)
 export OLLAMA_API_KEY="${OLLAMA_API_KEY:-ollama-local}"
@@ -346,6 +358,7 @@ runuser -u node -- env DSH_HOME="$DSH_HOME" dsh web \
   --no-open \
   --host 127.0.0.1 \
   --port "$DSH_WEB_PORT" \
+  --public-url "$DSH_PUBLIC_URL" \
   --trusted-host "${DSH_LAN_IP}:${DSH_HTTPS_PORT}" \
   --trusted-host "${DSH_LAN_IP}:${DSH_WEB_PORT}" \
   --trusted-host "127.0.0.1:${DSH_WEB_PORT}" &
@@ -366,6 +379,7 @@ while true; do
     log "⚠ dsh web 挂了, 重启 ..."
     runuser -u node -- env DSH_HOME="$DSH_HOME" dsh web \
       --no-open --host 127.0.0.1 --port "$DSH_WEB_PORT" \
+      --public-url "$DSH_PUBLIC_URL" \
       --trusted-host "${DSH_LAN_IP}:${DSH_HTTPS_PORT}" \
       --trusted-host "${DSH_LAN_IP}:${DSH_WEB_PORT}" \
       --trusted-host "127.0.0.1:${DSH_WEB_PORT}" &

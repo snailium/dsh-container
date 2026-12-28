@@ -44,6 +44,10 @@ services:
       #   DSH_TRUSTED_AUTHORITY 不设则自动 = ${DSH_LAN_IP:-127.0.0.1}:${DSH_WEB_PORT} (见 P1, 跟随 web 端口)。
       #   ⚠️ 此值必须与 entrypoint 传给 dsh 的 --trusted-host 一致(Origin 校验: origin.host===host.host)。
       DSH_TRUSTED_AUTHORITY: ${DSH_TRUSTED_AUTHORITY:-${DSH_LAN_IP:-127.0.0.1}:${DSH_WEB_PORT:-3080}}
+      # --- dsh web 日志里打印的对外登录 URL 前缀(可选; 默认按绑 loopback/全网推导) ---
+      #   默认: loopback -> https://localhost:<HTTPS_PORT>/ ; 全网 -> https://<DSH_LAN_IP>:<HTTPS_PORT>/
+      #   需要域名/反向代理时在此覆盖(证书与受信主机需匹配该地址)。
+      DSH_PUBLIC_URL: ${DSH_PUBLIC_URL:-}
       # --- dsh web 监听 ---
       DSH_WEB_PORT: ${DSH_WEB_PORT:-3080}
     # 数据卷: 路径在 .env 里填(DSH_DATA_DIR / DSH_WORKSPACE_DIR), 仓库不含内部路径
