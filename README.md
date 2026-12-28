@@ -32,11 +32,30 @@ docker compose up -d
 - 要强制用当前 Dockerfile 本地构建（而不是拉 `ghcr` 镜像）：`docker compose up -d --build`。
 - 数据卷和工作区目录不存在时会自动创建；entrypoint 会把 root 属主目录接管给运行用户。
 - 默认 relay 只绑 `127.0.0.1`（仅本机可访问）。要开放给局域网见[开放局域网访问](#-开放局域网访问可选)。
+- **如果是没有本地浏览器的 headless 服务器、要给局域网其他机器提供 Web 服务**：首次启动前先在 `.env` 设
+  `DSH_RELAY_BIND=0.0.0.0` 和 `DSH_LAN_IP=<服务器局域网 IP>`，然后从局域网机器的浏览器打开日志里的
+  `https://<DSH_LAN_IP>:8443/?token=...`（见[首次设置 Web 第 0 步](#-首次设置-web登录--配模型--建工作区)）。
 - 启动后按下一节做首次 Web 设置。
 
 ## 🖥️ 首次设置 Web（登录 → 配模型 → 建工作区）
 
 > 适用于默认的 `DSH_MODE=web`。下面的 `dsh` 是 `docker-compose.yml` 里的服务名。
+
+### 0. 选择访问方式（是否给局域网用）
+
+dsh web 自身只监听容器内的 `127.0.0.1:3080`；对外访问统一走镜像内置的 **TLS relay**
+（`docker/dsh-tls-relay.js` → 容器内 `/usr/local/bin/dsh-tls-relay.js`，由 entrypoint 启动），
+入口是 `DSH_HTTPS_PORT`（默认 8443）。
+
+| 场景 | `.env` 设置 | 首次登录地址（日志直接打印） |
+|---|---|---|
+| 本机浏览器，或从其它机器经 SSH 端口转发 | 默认 `DSH_RELAY_BIND=127.0.0.1` | `https://localhost:8443/?token=...` |
+| **headless 服务器，局域网其他机器直接访问 Web** | `DSH_RELAY_BIND=0.0.0.0`、`DSH_LAN_IP=<服务器局域网 IP>` | `https://<DSH_LAN_IP>:8443/?token=...` |
+
+局域网场景必须在启动前设好这两项（若之前已按默认启动过，改完 `.env` 后 `docker compose up -d`
+重建容器即可；重启后 token 会变，取新日志里的）。同时用防火墙限制 `8443` 的来源（建议仅放行可信网段/管理机）。
+多网卡、域名或反向代理等需要不同访问地址时，用 `DSH_PUBLIC_URL` 覆盖日志中的链接（证书需覆盖该地址）。
+按[开放局域网访问](#-开放局域网访问可选)的说明，对外提供服务时应外挂认证/安全网关插件（如 `dsh-mobile`）。
 
 ### 1. 取得一次性登录链接
 
@@ -44,31 +63,25 @@ docker compose up -d
 docker compose logs dsh | grep 'dsh web:' | tail -1
 ```
 
-输出形如：
+entrypoint 已通过 `--public-url` 把对外地址设为 relay 的 HTTPS 入口，所以日志会直接打印可用的登录链接：
 
 ```
-dsh web: http://127.0.0.1:3080/?token=xxxxxxxx
+dsh web: https://<host>:8443/?token=xxxxxxxx
 ```
 
-- 日志里是 dsh web 直接监听的地址（HTTP `127.0.0.1:3080`）；正常访问请走外面那层 HTTPS relay：
-  把 `http://127.0.0.1:3080` 换成 `https://localhost:8443`，`/` 和 `?token=...` 原样保留：
-
-  ```
-  https://localhost:8443/?token=xxxxxxxx
-  ```
-
-  - 这里用 `localhost` 而不是 `127.0.0.1`：默认自签证书的 SAN 只有 `DNS:localhost`，
-    用 `127.0.0.1` 会多一层"证书域名不匹配"的告警。若你改过 `DSH_LAN_IP` 或导入了自己的证书，按证书里的主机名/IP 访问。
-  - 同一台机器上也可以直接用日志里的 `http://127.0.0.1:3080/?token=...`（不经 relay、无证书告警）。
-    但 cookie 按主机名隔离，`localhost` 与 `127.0.0.1` 不要混用；选定一种访问方式即可。
+- `<host>` 自动选择：默认 loopback 模式为 `localhost`（在本机浏览器打开，或经 SSH 转发后在本地浏览器打开）；
+  局域网模式为 `DSH_LAN_IP`（局域网内任意机器直接打开）。
+- 需要域名/反向代理等自定义入口时设 `DSH_PUBLIC_URL`（如 `https://dsh.example.lan:8443/`）；
+  证书和受信主机需与该地址匹配。
 - token 是**启动凭证**：每次 `dsh web` 进程启动都会生成新 token（容器重启/看护自愈后旧链接失效，
   重新从日志取最新一条）。不要把它发给别人。
 
 ### 2. 打开页面，接受自签证书
 
-- 浏览器提示证书不受信任（自签证书）→ 按提示继续访问（或事先导入自己的证书，见 [TLS 证书](#-tls-证书-数据卷内自动管理)）。
+- 用日志里的完整链接打开页面；浏览器会提示证书不受信任（自签证书）→ 按提示继续访问
+  （或事先导入自己的证书，见 [TLS 证书](#-tls-证书-数据卷内自动管理)）。
 - token 校验通过后，dsh 会种下 `dsh-auth-*` Cookie（HttpOnly，有效期 30 天）。
-  之后直接打开 `https://localhost:8443/` 即可，**不用再带 token**。
+  之后直接打开同一地址的根路径 `https://<host>:8443/` 即可，**不用再带 token**。
 - Cookie 的签名密钥存放在数据卷 `$DSH_HOME/.credentials.yaml`，所以重启容器/镜像后已登录浏览器不会掉线；
   换浏览器或清 Cookie 后，用**最新** token 再登录一次即可。
 
@@ -143,7 +156,7 @@ docker compose restart dsh
 
 ## 🔑 远程访问（从另一台设备打开 Web）
 
-默认只绑 loopback。远程访问有两种做法：
+默认只绑 loopback。已有部署的远程访问有两种做法；**headless 服务器首次部署直接给局域网用**见上面第 0 步。
 
 **A. SSH 端口转发（推荐，不改变安全默认）**
 
@@ -151,9 +164,9 @@ docker compose restart dsh
 ssh -L 8443:127.0.0.1:8443 <user>@<部署机>
 ```
 
-然后在本地浏览器打开 `https://localhost:8443/?token=<最新token>`（登录后直接 `https://localhost:8443/`）。
-token 仍在部署机上用 `docker compose logs dsh | grep 'dsh web:' | tail -1` 取。
-本地 8443 被占用的话可换成 `-L 9443:127.0.0.1:8443`，浏览器对应打开 `https://localhost:9443/...`。
+然后在本地浏览器打开日志里的 `https://localhost:8443/?token=<最新token>`（登录后直接 `https://localhost:8443/`）。
+token 在部署机上用 `docker compose logs dsh | grep 'dsh web:' | tail -1` 取。
+本地 8443 被占用的话可换成 `-L 9443:127.0.0.1:8443`，但日志打印的仍是 8443，浏览器要手动把端口改成 9443。
 
 **B. 开放局域网（见下节）**
 
@@ -162,7 +175,7 @@ DSH_RELAY_BIND=0.0.0.0
 DSH_LAN_IP=192.168.1.10
 ```
 
-重启后从局域网浏览器打开 `https://192.168.1.10:8443/?token=<token>`。
+重启后从局域网浏览器打开日志打印的 `https://192.168.1.10:8443/?token=<token>`。
 
 ## 🔓 开放局域网访问(可选)
 
@@ -227,6 +240,7 @@ sudo ufw allow proto tcp from 192.168.1.0/24 to any port 8443
 | `DSH_RELAY_BIND` | `127.0.0.1` | relay 绑定地址；默认仅本机，`0.0.0.0` = 开放全网（需配 LAN_IP + 外挂安全插件） |
 | `DSH_LAN_IP` | 绑全网时必填 | 部署机局域网 IP（证书 SAN + relay 受信权威）；绑 loopback 时可留空 |
 | `DSH_TRUSTED_AUTHORITY` | `{LAN_IP 或 127.0.0.1}:{DSH_WEB_PORT}` | relay 把外部 Host 重写成的受信权威；须与 dsh `--trusted-host` 一致 |
+| `DSH_PUBLIC_URL` | 自动推导 | 日志中登录 URL 的对外前缀；默认 `https://localhost:<HTTPS_PORT>/`（loopback）或 `https://<DSH_LAN_IP>:<HTTPS_PORT>/`（全网）。用于域名/反代时必须与证书、受信主机匹配 |
 | `DSH_MODE` | `web` | `web`（双进程 web+relay）或 `headless`（单任务，见 headless 节） |
 | `DSH_TEST_PROFILE` | 空 | headless 模式必填；测试 profile 名（首次自动 seed） |
 | `DSH_TRIM_AUTO_TUNE` | `true` | context-trim 的 compaction 自动调优（仅 headless/tui 生效；见下文） |
@@ -243,6 +257,10 @@ docker compose up -d
 对应访问地址变成 `https://localhost:8444/`（局域网模式则为 `https://<DSH_LAN_IP>:8444/`）。
 
 ## 🔐 TLS 证书 (数据卷内自动管理)
+
+**TLS 由镜像内置的 relay 终结**：`docker/dsh-tls-relay.js` 在镜像内是 `/usr/local/bin/dsh-tls-relay.js`，
+entrypoint 以 node 用户启动它（HTTPS `8443` → `http://127.0.0.1:3080`，逐请求重写 Host/Origin）；
+dsh web 自身仍只监听 `127.0.0.1:3080`，不直接对外提供 TLS。
 
 **证书放在数据卷 `$DSH_DATA_DIR/tls/`，不在镜像里。** 启动时 entrypoint 处理：
 
