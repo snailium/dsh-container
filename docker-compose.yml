@@ -9,7 +9,7 @@ services:
       args:
         # DSH_VERSION 强制必填(:?): 不再有默认值。缺省直接报错,
         #   避免"静默构建过期版本"(Dockerfile/compose/.env 三处漂移的根因, 见 review v7)。
-        DSH_VERSION: ${DSH_VERSION:?请在 .env 设置 DSH_VERSION=上游 dsh npm 版本, 例如 0.2.0-rc.2}
+        DSH_VERSION: ${DSH_VERSION:?请在 .env 设置 DSH_VERSION=上游 dsh npm 版本, 例如 0.4.0-rc.1}
     container_name: dsh
     restart: unless-stopped        # 替代 systemd 的重启策略
     # host 网络: 直接访问 .101/.102 模型端点 + relay 绑任意端口, 免端口映射
@@ -18,13 +18,22 @@ services:
       # --- 数据卷根 ---
       DSH_HOME: /dsh-home
       # --- 上游/端点凭据 (llama.cpp/vLLM 不校验 key 值, 但 dsh 依此做存在性检查) ---
-      OLLAMA_API_KEY: ollama-local
-      B70_API_KEY: local-b70
+      # 留空/未设时 entrypoint 会补占位值; 也在 Web UI "设置→模型" 里填(存数据卷)。
+      OLLAMA_API_KEY: ${OLLAMA_API_KEY:-ollama-local}
+      B70_API_KEY: ${B70_API_KEY:-local-b70}
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      # --- 运行模式 / 自动化测试 (可选) ---
+      DSH_MODE: ${DSH_MODE:-web}
+      DSH_TEST_PROFILE: ${DSH_TEST_PROFILE:-}
+      # --- context-trim 容器级默认 (可选, 与 entrypoint 默认一致) ---
+      DSH_TRIM_AUTO_TUNE: ${DSH_TRIM_AUTO_TUNE:-true}
+      DSH_TRIM_PRUNER: ${DSH_TRIM_PRUNER:-auto}
       # --- HTTPS 访问端口 (env 可改, 避免端口冲突) ---
       DSH_HTTPS_PORT: ${DSH_HTTPS_PORT:-8443}
       # --- relay 绑定范围 (安全默认) ---
       # 默认 loopback(仅本机) —— relay 把外部 Host 重写成受信权威, 绑全网等于把
-      # dsh 的 agent 能力开放给整个网段, 而 dsh 自身零认证(见 README 安全节)。
+      # dsh 的 agent 能力开放给整个网段。dsh web 自带单用户 token 登录, 但它是
+      # 持有者凭证、不是多用户鉴权(见 README 安全节)。
       # 要开放给局域网/全网: 设 DSH_RELAY_BIND=0.0.0.0, 并**必须**外挂安全插件
       # (如 dsh-mobile 做认证网关) —— 详见 README "开放局域网访问" 节。
       DSH_RELAY_BIND: ${DSH_RELAY_BIND:-127.0.0.1}
