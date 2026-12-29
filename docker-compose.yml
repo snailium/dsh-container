@@ -9,7 +9,7 @@ services:
       args:
         # DSH_VERSION 强制必填(:?): 不再有默认值。缺省直接报错,
         #   避免"静默构建过期版本"(Dockerfile/compose/.env 三处漂移的根因, 见 review v7)。
-        DSH_VERSION: ${DSH_VERSION:?请在 .env 设置 DSH_VERSION=上游 dsh npm 版本, 例如 0.4.0-rc.1}
+        DSH_VERSION: ${DSH_VERSION:?请在 .env 设置 DSH_VERSION=上游 dsh npm 版本, 例如 0.4.0-rc.2}
     container_name: dsh
     restart: unless-stopped        # 替代 systemd 的重启策略
     # host 网络: 直接访问 .101/.102 模型端点 + relay 绑任意端口, 免端口映射

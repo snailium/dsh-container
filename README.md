@@ -17,7 +17,7 @@ cp .env.example .env
 在 `.env` 里至少填这三项（都是必填，缺了 `docker compose` 会直接报错）：
 
 ```dotenv
-DSH_VERSION=0.4.0-rc.1                    # 上游 dsh 版本；没有默认值
+DSH_VERSION=0.4.0-rc.2                    # 上游 dsh 版本；没有默认值
 DSH_DATA_DIR=/home/user/dsh-home          # 宿主数据目录 → 容器 /dsh-home
 DSH_WORKSPACE_DIR=/home/user/dsh-workspace  # 宿主工作区目录 → 容器 /workspace
 ```
@@ -211,8 +211,8 @@ sudo ufw allow proto tcp from 192.168.1.0/24 to any port 8443
 
 ### 1. 镜像
 
-- `ghcr.io/snailium/dsh-container/dsh:latest`（建议固定到版本 tag，如 `0.4.0-rc.1`，
-  或 revision tag `0.4.0-rc.1-<12位短SHA>`）。
+- `ghcr.io/snailium/dsh-container/dsh:latest`（建议固定到版本 tag，如 `0.4.0-rc.2`，
+  或 revision tag `0.4.0-rc.2-<12位短SHA>`）。
 - 若平台的 Registry 列表没有 `ghcr.io`，先添加 `ghcr.io`（公开镜像，无需登录），
   再拉取 `snailium/dsh-container/dsh:<tag>`；有些平台可直接在镜像名里填完整的 `ghcr.io/...`。
 
@@ -296,13 +296,13 @@ services:
 - **版本必须显式指定**（`DSH_VERSION` build-arg，无默认值）：
 
   ```bash
-  docker build --build-arg DSH_VERSION=0.4.0-rc.1 .
+  docker build --build-arg DSH_VERSION=0.4.0-rc.2 .
   ```
 
   不传该参数 → 构建期立刻报错（fail-fast），不会产出坏镜像。
 - **CI 的版本权威来源是仓库根的 [`DSH_VERSION`](DSH_VERSION) 文件**；
   本地 `docker compose build` 用 `.env` 里的 `DSH_VERSION`。
-- 镜像 tag：每次构建产出不可变 revision tag `<version>-<短SHA>`（如 `0.4.0-rc.1-<12位短SHA>`），
+- 镜像 tag：每次构建产出不可变 revision tag `<version>-<短SHA>`（如 `0.4.0-rc.2-<12位短SHA>`），
   同时更新浮动 tag `<version>` 和 `latest`。
 - 发布到 repo-scoped `ghcr.io/snailium/dsh-container/dsh`（跟随仓库：公开仓库 → 镜像公开；也可在 Web UI 单独改成 private）。
 
